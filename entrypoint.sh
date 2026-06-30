@@ -55,32 +55,33 @@ fi
 #------------------------------------------------------
 
 echo
-echo "Setup toolkit..."
-echo
-git clone https://github.com/SynologyOpenSource/pkgscripts-ng
-cd pkgscripts-ng
-git checkout DSM7.3
-./EnvDeploy -v 7.3 -p $PLATFORM
-cd ..
-
-#------------------------------------------------------
-
-echo
 echo "Downloads..."
 echo
+DOWNLOAD_DIR="${DOWNLOAD_DIR:-/synology-toolkit/downloads}"
+mkdir -p "$DOWNLOAD_DIR"
 #download toolkit
 echo "Downloading toolchain for $PLATFORM"
 toolchain_fn=$(basename "$SYNO_toolchain")
-curl --progress-bar -L -o "$toolchain_fn" "$SYNO_toolchain"
-toolchain_folder=$(tar -Jtf "${toolchain_fn}" | cut -d/ -f1 | uniq | head -n 1)
+toolchain_path="$DOWNLOAD_DIR/$toolchain_fn"
+if [ ! -s "$toolchain_path" ]; then
+    curl --progress-bar -L -o "$toolchain_path" "$SYNO_toolchain"
+else
+    echo "Using cached toolchain: $toolchain_path"
+fi
+toolchain_folder=$(tar -Jtf "${toolchain_path}" | cut -d/ -f1 | uniq | head -n 1)
 echo "Downloaded toolchain: $toolchain_fn"
 echo "Archive top-level folder name: $toolchain_folder"
 
 #download kernel
 echo "Downloading kernel source for $PLATFORM"
 kernel_fn=$(basename "$SYNO_kernel")
-curl --progress-bar -L -o "$kernel_fn" "$SYNO_kernel"
-kernel_folder=$(tar -Jtf "${kernel_fn}" | cut -d/ -f1 | uniq | head -n 1)
+kernel_path="$DOWNLOAD_DIR/$kernel_fn"
+if [ ! -s "$kernel_path" ]; then
+    curl --progress-bar -L -o "$kernel_path" "$SYNO_kernel"
+else
+    echo "Using cached kernel source: $kernel_path"
+fi
+kernel_folder=$(tar -Jtf "${kernel_path}" | cut -d/ -f1 | uniq | head -n 1)
 echo "Downloaded kernel source: $kernel_fn"
 echo "Archive top-level-folder name: $kernel_folder"
 
@@ -91,10 +92,10 @@ echo
 echo "Installs..."
 echo
 # install toolchain
-tar -Jxvf ./${toolchain_fn} -C /usr/local/
+tar -Jxf "${toolchain_path}" -C /usr/local/
 
 # install kernel
-tar -Jxvf ./${kernel_fn} -C /usr/local/$toolchain_folder/
+tar -Jxf "${kernel_path}" -C /usr/local/$toolchain_folder/
 
 #------------------------------------------------------
 
@@ -197,18 +198,37 @@ make modules_prepare
 # do not fully compile; generate Module.symvers
 # make modules -j$(nproc) KBUILD_MODPOST_NOFINAL=1
 
-# compile the modules needed.
-make -j$(nproc) M=net/ipv4/netfilter modules
-make -j$(nproc) M=net/ipv6/netfilter modules
-make -j$(nproc) M=fs/overlayfs modules
+# compile the modules needed for USB modem QMI/MBIM/AT support.
+make -j$(nproc) M=drivers/net modules
+make -j$(nproc) M=drivers/usb/class modules
+make -j$(nproc) M=drivers/net/usb modules
+make -j$(nproc) M=drivers/usb/serial modules
 
 #------------------------------------------------------
 
 FINAL_FOLDER="/compiled_modules/$SYNO_VERSION.$SYNO_PATCHLEVEL.$SYNO_SUBLEVEL$SYNO_EXTRAVERSION/$PLATFORM"
-mkdir -p $FINAL_FOLDER
-cp net/ipv4/netfilter/iptable_raw.ko $FINAL_FOLDER/iptable_raw.ko
-cp net/ipv6/netfilter/ip6table_raw.ko $FINAL_FOLDER/ip6table_raw.ko
-cp fs/overlayfs/overlay.ko $FINAL_FOLDER/overlay.ko
+mkdir -p "$FINAL_FOLDER"
+for module in \
+  drivers/net/mii.ko \
+  drivers/usb/class/cdc-wdm.ko \
+  drivers/net/usb/usbnet.ko \
+  drivers/net/usb/cdc_ether.ko \
+  drivers/net/usb/cdc_ncm.ko \
+  drivers/net/usb/cdc_mbim.ko \
+  drivers/net/usb/qmi_wwan.ko \
+  drivers/usb/serial/usbserial.ko \
+  drivers/usb/serial/usb_wwan.ko \
+  drivers/usb/serial/option.ko \
+  drivers/usb/serial/qcserial.ko \
+  drivers/usb/serial/qcaux.ko; do
+  if [ -f "$module" ]; then
+    cp "$module" "$FINAL_FOLDER/"
+  else
+    echo "Warning: expected module not produced: $module"
+  fi
+done
+
+cp -r /synology-toolkit/scripts "$FINAL_FOLDER/"
 
 echo "Finished; Copied modules to $FINAL_FOLDER/"
 exit 0

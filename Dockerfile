@@ -1,7 +1,9 @@
 FROM ubuntu:20.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+ARG UBUNTU_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/ubuntu
 
+RUN sed -i "s|http://archive.ubuntu.com/ubuntu|${UBUNTU_MIRROR}|g; s|http://security.ubuntu.com/ubuntu|${UBUNTU_MIRROR}|g" /etc/apt/sources.list
 RUN apt update
 RUN apt-get install -y \
     build-essential \
@@ -43,6 +45,7 @@ COPY platforms.json .
 COPY entrypoint.sh .
 COPY config_modification.json .
 COPY apply_patches.sh .
+COPY scripts ./scripts
 RUN chmod +x apply_patches.sh entrypoint.sh
 
 ENV PLATFORM=""
